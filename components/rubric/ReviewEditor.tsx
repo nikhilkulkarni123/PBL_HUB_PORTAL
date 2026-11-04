@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
+import { isDatePassed } from '@/lib/review-dates';
 
 export type Level = { id?: number; label: string; marks: number; descriptor: string };
 export type Item = { id?: number; co: string; name: string; maxMarks: number; levels: Level[] };
@@ -81,7 +82,7 @@ export default function ReviewEditor({
   const isDeadlineEnded = (() => {
     if (!lastDate) return false;
     const deadline = new Date(`${lastDate}T23:59:59.999`);
-    return deadline.getTime() < Date.now();
+    return isDatePassed(deadline);
   })();
 
   function patchItem(i: number, p: Partial<Item>) {

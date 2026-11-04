@@ -99,3 +99,22 @@ export function toDateInputValue(value: unknown): string {
     return '';
   }
 }
+
+
+/**
+ * Checks if a date has passed compared to current time.
+ */
+export function isDatePassed(value: unknown): boolean {
+  if (!value) return false;
+  const d = value instanceof Date ? value : new Date(String(value));
+  return !isNaN(d.getTime()) && d.getTime() < Date.now();
+}
+
+/**
+ * Checks if a date is in the future compared to current time.
+ */
+export function isDateFuture(value: unknown): boolean {
+  if (!value) return false;
+  const d = value instanceof Date ? value : new Date(String(value));
+  return !isNaN(d.getTime()) && d.getTime() > Date.now();
+}

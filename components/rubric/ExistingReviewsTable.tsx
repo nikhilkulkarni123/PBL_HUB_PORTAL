@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { dateOnlyLabel, toDateInputValue } from '@/lib/review-dates';
+import { dateOnlyLabel, toDateInputValue, isDatePassed } from '@/lib/review-dates';
 
 export type ReviewRow = {
   id: number;
@@ -112,9 +112,7 @@ export default function ExistingReviewsTable({ reviews }: { reviews: ReviewRow[]
           </thead>
           <tbody>
             {reviews.map((x) => {
-              const isDeadlinePassed = x.submission_deadline
-                ? new Date(x.submission_deadline).getTime() < Date.now()
-                : false;
+              const isDeadlinePassed = isDatePassed(x.submission_deadline);
               const isPublished = x.status === 'PUBLISHED';
 
               return (

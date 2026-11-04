@@ -2,7 +2,7 @@ import {requireAnyRole} from '@/lib/auth';
 import {query} from '@/lib/db';
 import {redirect,notFound} from 'next/navigation';
 import {humanBytes} from '@/lib/review-submissions';
-import {dateOnlyLabel} from '@/lib/review-dates';
+import {dateOnlyLabel, isDatePassed, isDateFuture} from '@/lib/review-dates';
 
 export default async function Submission({params,searchParams}:{params:Promise<{reviewId:string}>;searchParams:Promise<{error?:string}>}){
   const u=await requireAnyRole(['STUDENT']);
@@ -23,8 +23,8 @@ export default async function Submission({params,searchParams}:{params:Promise<{
   const items=ctx.submission_id?await query<any>(`SELECT i.id,i.requirement_id,i.original_filename,i.size_bytes,i.url_value FROM team_review_submission_items_v4 i WHERE i.submission_id=$1 ORDER BY i.requirement_id,i.created_at`,[ctx.submission_id]):[];
   const grouped:Record<string,any[]>={};
   items.forEach((i:any)=>(grouped[String(i.requirement_id)]??=[]).push(i));
-  const notOpen=ctx.submission_open_at&&new Date(ctx.submission_open_at).getTime()>Date.now();
-  const deadlinePassed=ctx.submission_deadline&&new Date(ctx.submission_deadline).getTime()<Date.now();
+  const notOpen=isDateFuture(ctx.submission_open_at);
+  const deadlinePassed=isDatePassed(ctx.submission_deadline);
   const locked=ctx.submission_status==='SUBMITTED'||notOpen||deadlinePassed;
 
   return <section className="section"><div className="container">
