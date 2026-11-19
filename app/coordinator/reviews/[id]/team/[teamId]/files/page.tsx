@@ -81,13 +81,20 @@ export default async function CoordinatorTeamFilesPage({
   return (
     <section className="section">
       <div className="container">
-        <div style={{ marginBottom: '16px' }}>
+        <div style={{ marginBottom: '16px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <Link
             href={`/coordinator/submissions?cycle=${ctx.pbl_cycle_id}&review=${ctx.review_id}`}
             className="btn secondary"
             style={{ fontSize: '13px', padding: '6px 12px' }}
           >
             ← Back to Submissions Tracker
+          </Link>
+          <Link
+            href={`/coordinator/reviews/${ctx.review_id}/team/${ctx.team_id}`}
+            className="btn secondary"
+            style={{ fontSize: '13px', padding: '6px 12px' }}
+          >
+            📊 View Rubric Marks
           </Link>
         </div>
 

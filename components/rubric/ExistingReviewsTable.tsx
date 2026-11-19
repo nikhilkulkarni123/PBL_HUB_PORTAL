@@ -184,6 +184,15 @@ export default function ExistingReviewsTable({ reviews }: { reviews: ReviewRow[]
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <Link
+                        className="btn"
+                        style={{ fontSize: '12px', padding: '6px 11px', backgroundColor: '#0f766e' }}
+                        href={`/coordinator/submissions?review=${x.id}`}
+                        title="Track submissions and view student marks"
+                      >
+                        📊 Submissions &amp; Marks
+                      </Link>
+
                       <button
                         type="button"
                         className="btn"

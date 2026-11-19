@@ -23,6 +23,24 @@ export interface SubmittedItem {
   url_value: string | null;
 }
 
+export interface StudentMarkInfo {
+  enrollment_id: number;
+  name: string;
+  usn: string;
+  contribution_percent: number;
+  correction_status: string;
+  student_marks: number;
+}
+
+export interface RubricCriterionScore {
+  co_code: string;
+  criterion_name: string;
+  max_marks: number;
+  marks_awarded: number;
+  level_label: string;
+  descriptor: string;
+}
+
 export interface CoordinatorSubmissionRow {
   team_id: number;
   team_code: string;
@@ -42,6 +60,15 @@ export interface CoordinatorSubmissionRow {
   submitted_by_name: string | null;
   submitted_by_username: string | null;
   submitted_items: SubmittedItem[];
+  evaluation_id: number | null;
+  evaluation_status: string | null;
+  faculty_remarks: string | null;
+  evaluation_submitted_at: string | null;
+  evaluation_verified_at: string | null;
+  hod_comments: string | null;
+  team_rubric_score: number | string | null;
+  student_marks: StudentMarkInfo[];
+  rubric_scores: RubricCriterionScore[];
 }
 
 interface ReviewInfo {
@@ -80,10 +107,22 @@ export default function CoordinatorReviewSubmissions({
   availableSections,
 }: CoordinatorReviewSubmissionsProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'SUBMITTED' | 'NOT_SUBMITTED' | 'DRAFT'>('ALL');
+  const [evaluationFilter, setEvaluationFilter] = useState<
+    'ALL' | 'GRADED' | 'NOT_GRADED' | 'VERIFIED' | 'PENDING_HOD' | 'DRAFT'
+  >('ALL');
   const [sectionFilter, setSectionFilter] = useState('');
   const [search, setSearch] = useState('');
   const [selectedTeamFiles, setSelectedTeamFiles] = useState<CoordinatorSubmissionRow | null>(null);
+  const [selectedTeamMarks, setSelectedTeamMarks] = useState<CoordinatorSubmissionRow | null>(null);
+  const [expandedMarksTeamIds, setExpandedMarksTeamIds] = useState<Record<number, boolean>>({});
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
+  function toggleInlineMarks(teamId: number) {
+    setExpandedMarksTeamIds((prev) => ({
+      ...prev,
+      [teamId]: !prev[teamId],
+    }));
+  }
 
   // Stats calculation
   const totalTeams = teams.length;
@@ -94,6 +133,24 @@ export default function CoordinatorReviewSubmissions({
   const notSubmittedCount = notSubmittedTeams.length;
   const draftCount = draftTeams.length;
   const submissionPercent = totalTeams > 0 ? Math.round((submittedCount / totalTeams) * 100) : 0;
+
+  // Evaluation stats calculation
+  const evaluatedTeams = teams.filter(
+    (t) =>
+      t.evaluation_id &&
+      ['PENDING_HOD_VERIFICATION', 'VERIFIED', 'DRAFT', 'RETURNED_FOR_CORRECTION'].includes(
+        t.evaluation_status || ''
+      )
+  );
+  const evaluatedCount = evaluatedTeams.length;
+  const verifiedCount = teams.filter((t) => t.evaluation_status === 'VERIFIED').length;
+  const pendingHodCount = teams.filter(
+    (t) => t.evaluation_status === 'PENDING_HOD_VERIFICATION'
+  ).length;
+  const draftEvaluationCount = teams.filter((t) => t.evaluation_status === 'DRAFT').length;
+  const pendingEvaluationCount = totalTeams - evaluatedCount;
+  const evaluationPercent =
+    totalTeams > 0 ? Math.round((evaluatedCount / totalTeams) * 100) : 0;
 
   // Deadline calculation
   const isDeadlinePassed = isDatePassed(review.submission_deadline);
@@ -106,7 +163,20 @@ export default function CoordinatorReviewSubmissions({
       if (statusFilter === 'NOT_SUBMITTED' && t.submission_status !== 'NOT_SUBMITTED') return false;
       if (statusFilter === 'DRAFT' && t.submission_status !== 'DRAFT') return false;
 
-      // 2. Section Filter
+      // 2. Evaluation / Marks Filter
+      const isGraded =
+        t.evaluation_id &&
+        ['PENDING_HOD_VERIFICATION', 'VERIFIED', 'DRAFT', 'RETURNED_FOR_CORRECTION'].includes(
+          t.evaluation_status || ''
+        );
+      if (evaluationFilter === 'GRADED' && !isGraded) return false;
+      if (evaluationFilter === 'NOT_GRADED' && isGraded) return false;
+      if (evaluationFilter === 'VERIFIED' && t.evaluation_status !== 'VERIFIED') return false;
+      if (evaluationFilter === 'PENDING_HOD' && t.evaluation_status !== 'PENDING_HOD_VERIFICATION')
+        return false;
+      if (evaluationFilter === 'DRAFT' && t.evaluation_status !== 'DRAFT') return false;
+
+      // 3. Section Filter
       if (sectionFilter) {
         const teamSections = t.sections
           ? t.sections.split(',').map((s) => s.trim().toLowerCase())
@@ -114,7 +184,7 @@ export default function CoordinatorReviewSubmissions({
         if (!teamSections.includes(sectionFilter.toLowerCase())) return false;
       }
 
-      // 3. Search Filter
+      // 4. Search Filter
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         const codeMatch = t.team_code?.toLowerCase().includes(q);
@@ -134,9 +204,9 @@ export default function CoordinatorReviewSubmissions({
 
       return true;
     });
-  }, [teams, statusFilter, sectionFilter, search]);
+  }, [teams, statusFilter, evaluationFilter, sectionFilter, search]);
 
-  // Export to Excel (Section-based layout per team)
+  // Export to Excel (Includes team marks and individual student marks)
   function handleExportExcel() {
     const tableData: any[][] = [];
     const merges: XLSX.Range[] = [];
@@ -149,25 +219,71 @@ export default function CoordinatorReviewSubmissions({
           : t.team_name || t.team_code || `Team ${tIndex + 1}`;
 
       const guideName = t.guide_name || 'Unassigned';
+      const evalStatus =
+        t.evaluation_status === 'VERIFIED'
+          ? 'Verified by HoD'
+          : t.evaluation_status === 'PENDING_HOD_VERIFICATION'
+          ? 'Graded (Awaiting HoD)'
+          : t.evaluation_status === 'DRAFT'
+          ? 'Guide Draft Saved'
+          : t.evaluation_status === 'RETURNED_FOR_CORRECTION'
+          ? 'Returned for Correction'
+          : 'Pending Marks';
+      const teamScoreText = t.team_rubric_score
+        ? `${Number(t.team_rubric_score).toFixed(2)} / ${review.maximum_marks}`
+        : 'Not Graded';
 
-      // 1. Team Section Header: Team Name (Cols A-B) and Guide (Col C)
-      tableData.push([`Team: ${teamDisplayName}`, '', `Guide: ${guideName}`]);
+      // 1. Team Section Header: Team Name (Cols A-B), Guide (Col C), Evaluation Status & Team Score
+      tableData.push([
+        `Team: ${teamDisplayName}`,
+        '',
+        `Guide: ${guideName}`,
+        `Evaluation: ${evalStatus}`,
+        `Team Score: ${teamScoreText}`,
+      ]);
       merges.push({ s: { r: currentRow, c: 0 }, e: { r: currentRow, c: 1 } });
       currentRow++;
 
       // 2. Members Table Header
-      tableData.push(['Sl. No.', 'Team Member USN', 'Team Member Name']);
+      tableData.push([
+        'Sl. No.',
+        'Team Member USN',
+        'Team Member Name',
+        'Section',
+        'Contribution %',
+        'Student Marks Awarded',
+        'Max Marks',
+      ]);
       currentRow++;
 
       // 3. Member Rows
       if (t.members && t.members.length > 0) {
         t.members.forEach((m, mIndex) => {
           const memberName = m.is_leader ? `${m.name} (Leader)` : m.name;
-          tableData.push([mIndex + 1, m.usn || '—', memberName]);
+          const markInfo = t.student_marks?.find(
+            (sm) => sm.usn === m.usn || sm.name === m.name
+          );
+          const contrib = markInfo ? `${Number(markInfo.contribution_percent).toFixed(0)}%` : '—';
+          const marks =
+            markInfo && markInfo.student_marks != null
+              ? Number(markInfo.student_marks).toFixed(2)
+              : t.team_rubric_score
+              ? '—'
+              : 'Pending';
+
+          tableData.push([
+            mIndex + 1,
+            m.usn || '—',
+            memberName,
+            m.section || t.leader_section || '—',
+            contrib,
+            marks,
+            review.maximum_marks,
+          ]);
           currentRow++;
         });
       } else {
-        tableData.push(['—', '—', 'No Members Assigned']);
+        tableData.push(['—', '—', 'No Members Assigned', '—', '—', '—', '—']);
         currentRow++;
       }
 
@@ -181,16 +297,20 @@ export default function CoordinatorReviewSubmissions({
     // Apply merges and column widths
     ws['!merges'] = merges;
     ws['!cols'] = [
-      { wch: 10 }, // Sl. No.
-      { wch: 22 }, // Team Member USN
-      { wch: 42 }, // Team Member Name
+      { wch: 8 },  // Sl. No.
+      { wch: 18 }, // Team Member USN
+      { wch: 38 }, // Team Member Name
+      { wch: 10 }, // Section
+      { wch: 16 }, // Contribution %
+      { wch: 22 }, // Student Marks Awarded
+      { wch: 12 }, // Max Marks
     ];
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Teams & Members');
+    XLSX.utils.book_append_sheet(wb, ws, 'Teams & Student Marks');
 
     const cleanReviewName = (review.name || 'Review').replace(/\s+/g, '_');
-    const filename = `${cycle.program_code || 'PBL'}_Sem${cycle.semester}_${cleanReviewName}_Teams_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const filename = `${cycle.program_code || 'PBL'}_Sem${cycle.semester}_${cleanReviewName}_Student_Marks_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
     XLSX.writeFile(wb, filename);
   }
@@ -428,6 +548,19 @@ export default function CoordinatorReviewSubmissions({
             <span style={{ fontSize: '12px', color: 'var(--muted)' }}>Uploaded but not submitted</span>
           </div>
         )}
+
+        <div className="metric" style={{ borderLeft: '4px solid #0284c7' }}>
+          <small style={{ color: '#0284c7', fontWeight: 600 }}>Faculty Graded / Evaluated</small>
+          <strong style={{ color: '#0284c7' }}>
+            {evaluatedCount}{' '}
+            <span style={{ fontSize: '16px', fontWeight: 600, color: 'var(--muted)' }}>
+              ({evaluationPercent}%)
+            </span>
+          </strong>
+          <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+            {verifiedCount} verified · {pendingHodCount} pending HoD
+          </span>
+        </div>
       </div>
 
       {/* Copy / Action feedback banner */}
@@ -504,6 +637,24 @@ export default function CoordinatorReviewSubmissions({
             </select>
           </div>
 
+          {/* Evaluation / Marks Filter */}
+          <div className="filter-field">
+            <label>Marks / Evaluation</label>
+            <select
+              value={evaluationFilter}
+              onChange={(e) => setEvaluationFilter(e.target.value as any)}
+            >
+              <option value="ALL">All Evaluation ({totalTeams})</option>
+              <option value="GRADED">🎯 Marks Assigned ({evaluatedCount})</option>
+              <option value="NOT_GRADED">⏳ Pending Marks ({pendingEvaluationCount})</option>
+              <option value="VERIFIED">✅ Verified by HoD ({verifiedCount})</option>
+              <option value="PENDING_HOD">📤 Awaiting HoD ({pendingHodCount})</option>
+              {draftEvaluationCount > 0 && (
+                <option value="DRAFT">📝 Guide Draft ({draftEvaluationCount})</option>
+              )}
+            </select>
+          </div>
+
           {/* Section Filter */}
           <div className="filter-field">
             <label>Filter by Section</label>
@@ -521,7 +672,7 @@ export default function CoordinatorReviewSubmissions({
           </div>
 
           {/* Search Box */}
-          <div className="filter-field" style={{ gridColumn: 'span 2' }}>
+          <div className="filter-field">
             <label>Search Teams or Members</label>
             <input
               type="text"
@@ -533,7 +684,7 @@ export default function CoordinatorReviewSubmissions({
         </div>
 
         {/* Active Filter Pills */}
-        {(statusFilter !== 'ALL' || sectionFilter || search) && (
+        {(statusFilter !== 'ALL' || evaluationFilter !== 'ALL' || sectionFilter || search) && (
           <div className="filter-actions">
             <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--muted)' }}>
               Active Filters:
@@ -545,7 +696,17 @@ export default function CoordinatorReviewSubmissions({
                 className="filter-pill"
                 onClick={() => setStatusFilter('ALL')}
               >
-                Status: {statusFilter} <span className="pill-close">×</span>
+                Submission: {statusFilter} <span className="pill-close">×</span>
+              </button>
+            )}
+
+            {evaluationFilter !== 'ALL' && (
+              <button
+                type="button"
+                className="filter-pill"
+                onClick={() => setEvaluationFilter('ALL')}
+              >
+                Marks: {evaluationFilter} <span className="pill-close">×</span>
               </button>
             )}
 
@@ -575,6 +736,7 @@ export default function CoordinatorReviewSubmissions({
               style={{ padding: '3px 8px', fontSize: '12px', marginLeft: 'auto' }}
               onClick={() => {
                 setStatusFilter('ALL');
+                setEvaluationFilter('ALL');
                 setSectionFilter('');
                 setSearch('');
               }}
@@ -591,11 +753,12 @@ export default function CoordinatorReviewSubmissions({
           <thead>
             <tr>
               <th style={{ minWidth: '150px' }}>Team Code &amp; Name</th>
-              <th style={{ minWidth: '90px' }}>Section</th>
-              <th style={{ minWidth: '160px' }}>Team Leader</th>
-              <th style={{ minWidth: '280px' }}>Team Members ({cycle.semester}th Sem)</th>
-              <th style={{ minWidth: '160px' }}>Guide / Project</th>
-              <th style={{ minWidth: '150px' }}>Submission Status</th>
+              <th style={{ minWidth: '80px' }}>Section</th>
+              <th style={{ minWidth: '150px' }}>Team Leader</th>
+              <th style={{ minWidth: '240px' }}>Team Members ({cycle.semester}th Sem)</th>
+              <th style={{ minWidth: '150px' }}>Guide / Project</th>
+              <th style={{ minWidth: '130px' }}>Submission Status</th>
+              <th style={{ minWidth: '180px', textAlign: 'center' }}>Assigned Marks</th>
               <th style={{ minWidth: '130px', textAlign: 'center' }}>Deliverables</th>
             </tr>
           </thead>
@@ -831,6 +994,183 @@ export default function CoordinatorReviewSubmissions({
                       )}
                     </td>
 
+                    {/* Assigned Marks */}
+                    <td style={{ textAlign: 'center' }}>
+                      {t.evaluation_id &&
+                      ['PENDING_HOD_VERIFICATION', 'VERIFIED', 'DRAFT', 'RETURNED_FOR_CORRECTION'].includes(
+                        t.evaluation_status || ''
+                      ) ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px' }}>
+                          <span
+                            className="status"
+                            style={{
+                              background:
+                                t.evaluation_status === 'VERIFIED'
+                                  ? '#dcfce7'
+                                  : t.evaluation_status === 'PENDING_HOD_VERIFICATION'
+                                  ? '#eff6ff'
+                                  : t.evaluation_status === 'DRAFT'
+                                  ? '#fef3c7'
+                                  : '#ffedd5',
+                              color:
+                                t.evaluation_status === 'VERIFIED'
+                                  ? '#15803d'
+                                  : t.evaluation_status === 'PENDING_HOD_VERIFICATION'
+                                  ? '#1d4ed8'
+                                  : t.evaluation_status === 'DRAFT'
+                                  ? '#b45309'
+                                  : '#c2410c',
+                              fontSize: '11px',
+                              padding: '2px 8px',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {t.evaluation_status === 'VERIFIED'
+                              ? '✓ Verified'
+                              : t.evaluation_status === 'PENDING_HOD_VERIFICATION'
+                              ? '✓ Graded'
+                              : t.evaluation_status === 'DRAFT'
+                              ? '📝 Draft'
+                              : '⚠ Returned'}
+                          </span>
+
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{
+                              fontSize: '12px',
+                              padding: '6px 12px',
+                              backgroundColor: '#0284c7',
+                              color: 'white',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              width: '100%',
+                              boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                            }}
+                            onClick={() => setSelectedTeamMarks(t)}
+                            title="Click to view assigned marks and rubric details"
+                          >
+                            🎯 Assigned Marks ({Number(t.team_rubric_score || 0).toFixed(1)} / {review.maximum_marks})
+                          </button>
+
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '11px' }}>
+                            <button
+                              type="button"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#0284c7',
+                                cursor: 'pointer',
+                                padding: '1px 4px',
+                                textDecoration: 'underline',
+                                fontSize: '11px',
+                              }}
+                              onClick={() => toggleInlineMarks(t.team_id)}
+                              title="Toggle quick inline peek"
+                            >
+                              {expandedMarksTeamIds[t.team_id] ? '▲ Hide inline' : '▼ Quick peek'}
+                            </button>
+                            <span style={{ color: '#cbd5e1' }}>•</span>
+                            <Link
+                              href={`/coordinator/reviews/${review.id}/team/${t.team_id}`}
+                              style={{
+                                color: '#64748b',
+                                textDecoration: 'none',
+                                fontSize: '11px',
+                              }}
+                              title="Open full printable sheet"
+                            >
+                              Sheet ↗
+                            </Link>
+                          </div>
+
+                          {/* Quick Peek Inline View */}
+                          {expandedMarksTeamIds[t.team_id] && (
+                            <div
+                              style={{
+                                width: '100%',
+                                marginTop: '4px',
+                                background: '#f8fafc',
+                                padding: '8px',
+                                borderRadius: '6px',
+                                border: '1px solid #e2e8f0',
+                                textAlign: 'left',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '3px',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontWeight: 700,
+                                  fontSize: '11px',
+                                  color: 'var(--navy)',
+                                  marginBottom: '3px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                }}
+                              >
+                                <span>Student Marks:</span>
+                                <span>Team: {Number(t.team_rubric_score || 0).toFixed(2)}</span>
+                              </div>
+                              {t.student_marks && t.student_marks.length > 0 ? (
+                                t.student_marks.map((sm) => (
+                                  <div
+                                    key={sm.enrollment_id}
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      fontSize: '11px',
+                                      padding: '2px 0',
+                                      borderBottom: '1px dashed #f1f5f9',
+                                    }}
+                                  >
+                                    <span style={{ color: '#334155' }}>
+                                      {sm.name} <small style={{ color: '#64748b' }}>({sm.usn})</small>
+                                    </span>
+                                    <b style={{ color: '#0f766e', marginLeft: '6px' }}>
+                                      {Number(sm.student_marks || 0).toFixed(2)}{' '}
+                                      <small style={{ color: '#64748b', fontWeight: 400 }}>
+                                        ({Number(sm.contribution_percent || 0).toFixed(0)}%)
+                                      </small>
+                                    </b>
+                                  </div>
+                                ))
+                              ) : (
+                                <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                                  No contribution data
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                          <span
+                            className="status"
+                            style={{
+                              background: '#f1f5f9',
+                              color: '#64748b',
+                              fontSize: '11px',
+                              padding: '2px 8px',
+                            }}
+                          >
+                            ⏳ Not Graded
+                          </span>
+                          <small style={{ color: 'var(--muted)', fontSize: '11px' }}>
+                            Awaiting Guide
+                          </small>
+                        </div>
+                      )}
+                    </td>
+
                     {/* Deliverables / Actions */}
                     <td style={{ textAlign: 'center' }}>
                       {isSubmitted || (t.submitted_items && t.submitted_items.length > 0) ? (
@@ -855,7 +1195,7 @@ export default function CoordinatorReviewSubmissions({
               })
             ) : (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--muted)' }}>
+                <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--muted)' }}>
                   No teams found matching current filters.
                 </td>
               </tr>
@@ -1065,6 +1405,362 @@ export default function CoordinatorReviewSubmissions({
                 type="button"
                 className="btn secondary"
                 onClick={() => setSelectedTeamFiles(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rubric Evaluation & Marks Modal Dialog */}
+      {selectedTeamMarks && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '16px',
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedTeamMarks(null);
+          }}
+        >
+          <div
+            style={{
+              background: 'white',
+              borderRadius: '12px',
+              maxWidth: '850px',
+              width: '100%',
+              maxHeight: '92vh',
+              overflowY: 'auto',
+              padding: '24px',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+            }}
+          >
+            {/* Modal Header */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                marginBottom: '16px',
+              }}
+            >
+              <div>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    padding: '3px 9px',
+                    borderRadius: '4px',
+                    backgroundColor:
+                      selectedTeamMarks.evaluation_status === 'VERIFIED'
+                        ? '#dcfce7'
+                        : selectedTeamMarks.evaluation_status === 'PENDING_HOD_VERIFICATION'
+                        ? '#eff6ff'
+                        : selectedTeamMarks.evaluation_status === 'DRAFT'
+                        ? '#fef3c7'
+                        : '#fee2e2',
+                    color:
+                      selectedTeamMarks.evaluation_status === 'VERIFIED'
+                        ? '#15803d'
+                        : selectedTeamMarks.evaluation_status === 'PENDING_HOD_VERIFICATION'
+                        ? '#1d4ed8'
+                        : selectedTeamMarks.evaluation_status === 'DRAFT'
+                        ? '#92400e'
+                        : '#b91c1c',
+                  }}
+                >
+                  {selectedTeamMarks.evaluation_status === 'VERIFIED'
+                    ? 'VERIFIED BY HOD'
+                    : selectedTeamMarks.evaluation_status === 'PENDING_HOD_VERIFICATION'
+                    ? 'SUBMITTED TO HOD (PENDING VERIFICATION)'
+                    : selectedTeamMarks.evaluation_status === 'DRAFT'
+                    ? 'GUIDE DRAFT SAVED'
+                    : selectedTeamMarks.evaluation_status || 'EVALUATED'}
+                </span>
+                <h2 style={{ margin: '8px 0 2px', fontSize: '22px', color: 'var(--navy)' }}>
+                  {selectedTeamMarks.team_code} — {selectedTeamMarks.team_name}
+                </h2>
+                <p style={{ margin: 0, fontSize: '13px', color: 'var(--muted)' }}>
+                  {review.name} (Max {review.maximum_marks} marks) · Guide:{' '}
+                  <b>{selectedTeamMarks.guide_name || 'Unassigned'}</b>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTeamMarks(null)}
+                style={{
+                  background: 'transparent',
+                  border: 0,
+                  fontSize: '22px',
+                  cursor: 'pointer',
+                  color: 'var(--muted)',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Evaluation Overview Cards */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '12px',
+                marginBottom: '20px',
+              }}
+            >
+              <div
+                style={{
+                  background: '#f8fafc',
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                <small style={{ color: 'var(--muted)', fontWeight: 600, display: 'block' }}>
+                  Team Rubric Score
+                </small>
+                <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--navy)', marginTop: '2px' }}>
+                  {Number(selectedTeamMarks.team_rubric_score || 0).toFixed(2)}{' '}
+                  <span style={{ fontSize: '13px', color: 'var(--muted)', fontWeight: 500 }}>
+                    / {review.maximum_marks}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                <small style={{ color: 'var(--muted)', fontWeight: 600, display: 'block' }}>
+                  Project Title
+                </small>
+                <div style={{ fontSize: '13px', fontWeight: 700, marginTop: '2px', color: '#1e293b' }}>
+                  {selectedTeamMarks.project_title || 'Unallocated'}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                <small style={{ color: 'var(--muted)', fontWeight: 600, display: 'block' }}>
+                  Faculty Remarks
+                </small>
+                <div style={{ fontSize: '12px', marginTop: '2px', color: '#334155' }}>
+                  {selectedTeamMarks.faculty_remarks || 'No faculty remarks entered'}
+                </div>
+              </div>
+            </div>
+
+            {selectedTeamMarks.hod_comments && (
+              <div
+                className="notice"
+                style={{
+                  marginBottom: '18px',
+                  backgroundColor: '#fef3c7',
+                  borderColor: '#fde68a',
+                  color: '#92400e',
+                  fontSize: '13px',
+                }}
+              >
+                <b>HoD Comments:</b> {selectedTeamMarks.hod_comments}
+              </div>
+            )}
+
+            {/* Student Marks Section */}
+            <h3
+              style={{
+                fontSize: '16px',
+                color: 'var(--navy)',
+                marginBottom: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <span>🎓 Student Contribution &amp; Derived Marks</span>
+              <span
+                style={{
+                  fontSize: '11px',
+                  color: 'var(--muted)',
+                  fontWeight: 'normal',
+                }}
+              >
+                (Individual Marks = Team Rubric Score × Contribution %)
+              </span>
+            </h3>
+
+            <div className="tablewrap" style={{ marginBottom: '24px' }}>
+              <table style={{ width: '100%', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ background: '#f1f5f9' }}>
+                    <th style={{ width: '40px' }}>#</th>
+                    <th>Student Name</th>
+                    <th>USN</th>
+                    <th>Contribution %</th>
+                    <th>Final Marks Awarded</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedTeamMarks.student_marks && selectedTeamMarks.student_marks.length > 0 ? (
+                    selectedTeamMarks.student_marks.map((sm, idx) => (
+                      <tr key={sm.enrollment_id}>
+                        <td>{idx + 1}</td>
+                        <td style={{ fontWeight: 600 }}>{sm.name}</td>
+                        <td style={{ color: 'var(--muted)' }}>{sm.usn}</td>
+                        <td>
+                          <span
+                            style={{
+                              fontWeight: 700,
+                              color: '#1d4ed8',
+                              background: '#eff6ff',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                            }}
+                          >
+                            {Number(sm.contribution_percent || 0).toFixed(0)}%
+                          </span>
+                        </td>
+                        <td>
+                          <strong style={{ fontSize: '15px', color: '#0f766e' }}>
+                            {Number(sm.student_marks || 0).toFixed(2)}
+                          </strong>{' '}
+                          <small style={{ color: 'var(--muted)' }}>/ {review.maximum_marks}</small>
+                        </td>
+                        <td>
+                          <span
+                            className="status"
+                            style={{
+                              background: sm.correction_status === 'RETURNED' ? '#fee2e2' : '#dcfce7',
+                              color: sm.correction_status === 'RETURNED' ? '#b91c1c' : '#15803d',
+                              fontSize: '11px',
+                              padding: '2px 6px',
+                            }}
+                          >
+                            {sm.correction_status || 'OK'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: '16px' }}>
+                        No student contributions recorded.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Rubric Items Breakdown Section */}
+            <h3 style={{ fontSize: '16px', color: 'var(--navy)', marginBottom: '10px' }}>
+              📋 Team Rubric Criteria Scored by Guide
+            </h3>
+
+            {selectedTeamMarks.rubric_scores && selectedTeamMarks.rubric_scores.length > 0 ? (
+              <div className="tablewrap" style={{ marginBottom: '20px' }}>
+                <table style={{ width: '100%', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ background: '#f1f5f9' }}>
+                      <th style={{ width: '65px' }}>CO</th>
+                      <th>Criterion</th>
+                      <th style={{ width: '110px' }}>Performance Level</th>
+                      <th>Descriptor</th>
+                      <th style={{ width: '90px', textAlign: 'right' }}>Awarded</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedTeamMarks.rubric_scores.map((rs, idx) => (
+                      <tr key={idx}>
+                        <td style={{ fontWeight: 700, color: '#1d4ed8' }}>{rs.co_code}</td>
+                        <td style={{ fontWeight: 600 }}>
+                          {rs.criterion_name}
+                          <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                            Max: {rs.max_marks} marks
+                          </div>
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              background: '#f1f5f9',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              display: 'inline-block',
+                            }}
+                          >
+                            {rs.level_label || 'Selected'}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: '12px', color: '#475569' }}>{rs.descriptor}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--navy)', fontSize: '14px' }}>
+                          {Number(rs.marks_awarded).toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr style={{ background: '#f8fafc', fontWeight: 800 }}>
+                      <td colSpan={4} style={{ textAlign: 'right' }}>
+                        Total Team Marks:
+                      </td>
+                      <td style={{ textAlign: 'right', color: '#0369a1', fontSize: '15px' }}>
+                        {Number(selectedTeamMarks.team_rubric_score || 0).toFixed(2)} / {review.maximum_marks}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="notice" style={{ fontSize: '13px', marginBottom: '20px' }}>
+                No individual rubric criteria scores available for this evaluation.
+              </div>
+            )}
+
+            {/* Modal Actions */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+                paddingTop: '16px',
+                borderTop: '1px solid #e2e8f0',
+              }}
+            >
+              <Link
+                href={`/coordinator/reviews/${review.id}/team/${selectedTeamMarks.team_id}`}
+                className="btn"
+                style={{ fontSize: '13px', padding: '7px 14px' }}
+              >
+                🔗 Open Full Printable Sheet
+              </Link>
+
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setSelectedTeamMarks(null)}
               >
                 Close
               </button>

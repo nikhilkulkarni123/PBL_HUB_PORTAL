@@ -21,7 +21,7 @@ export default async function Dashboard() {
 
   if (s.roles.includes('PBL_COORDINATOR')) {
     menus.push(
-      ['Review Submissions', '/coordinator/submissions', 'Track team submissions, view submitted files, and see pending teams'],
+      ['Review Submissions & Marks', '/coordinator/submissions', 'Track team submissions, view student marks assigned by guides, and monitor grading'],
       ['Rubric Designer', '/coordinator/rubrics', 'Reviews, criteria and performance levels'],
       ['Guide Limits', '/coordinator/guide-limits', 'Semester and overall faculty capacity'],
       ['Team Management', '/coordinator/teams', 'View, create, and edit teams for the semester']

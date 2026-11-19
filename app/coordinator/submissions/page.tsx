@@ -122,6 +122,58 @@ export default async function CoordinatorSubmissionsPage({
        sub.submitted_at,
        sub_user.display_name AS submitted_by_name,
        sub_user.username AS submitted_by_username,
+       ev.id AS evaluation_id,
+       COALESCE(ev.status, 'NOT_EVALUATED') AS evaluation_status,
+       ev.faculty_remarks,
+       ev.submitted_at AS evaluation_submitted_at,
+       ev.verified_at AS evaluation_verified_at,
+       ev.hod_comments,
+       (
+         SELECT COALESCE(SUM(trs.marks_awarded), 0)::numeric
+         FROM team_rubric_scores_v3 trs
+         WHERE trs.evaluation_id = ev.id
+       ) AS team_rubric_score,
+       (
+         SELECT COALESCE(
+           json_agg(
+             json_build_object(
+               'enrollment_id', sc.enrollment_id,
+               'name', s.name,
+               'usn', s.usn,
+               'contribution_percent', sc.contribution_percent,
+               'correction_status', sc.correction_status,
+               'student_marks', ROUND(
+                 (SELECT COALESCE(SUM(trs2.marks_awarded), 0) FROM team_rubric_scores_v3 trs2 WHERE trs2.evaluation_id = ev.id)
+                 * (sc.contribution_percent / 100.0), 2
+               )
+             ) ORDER BY s.usn ASC
+           ),
+           '[]'::json
+         )
+         FROM student_contributions_v3 sc
+         JOIN student_enrollments_v2 en ON en.id = sc.enrollment_id
+         JOIN students_v2 s ON s.id = en.student_id
+         WHERE sc.evaluation_id = ev.id
+       ) AS student_marks,
+       (
+         SELECT COALESCE(
+           json_agg(
+             json_build_object(
+               'co_code', ri.co_code,
+               'criterion_name', ri.criterion_name,
+               'max_marks', ri.max_marks,
+               'marks_awarded', trs.marks_awarded,
+               'level_label', rl.level_label,
+               'descriptor', rl.descriptor
+             ) ORDER BY ri.display_order
+           ),
+           '[]'::json
+         )
+         FROM team_rubric_scores_v3 trs
+         JOIN rubric_items_v2 ri ON ri.id = trs.rubric_item_id
+         JOIN rubric_levels_v2 rl ON rl.id = trs.selected_level_id
+         WHERE trs.evaluation_id = ev.id
+       ) AS rubric_scores,
        (
          SELECT COALESCE(
            json_agg(
@@ -154,8 +206,9 @@ export default async function CoordinatorSubmissionsPage({
      LEFT JOIN faculty_v2 f ON f.id = pa.guide_faculty_id
      LEFT JOIN team_review_submissions_v4 sub ON sub.review_id = $1 AND sub.team_id = t.id
      LEFT JOIN users_v2 sub_user ON sub_user.id = sub.submitted_by_user_id
+     LEFT JOIN review_evaluations_v3 ev ON ev.review_id = $1 AND ev.team_id = t.id
      WHERE t.pbl_cycle_id = $2
-     GROUP BY t.id, t.team_code, t.team_name, t.status, ls.name, ls.usn, lsec.code, sub.id, sub.status, sub.submitted_at, sub_user.display_name, sub_user.username
+     GROUP BY t.id, t.team_code, t.team_name, t.status, ls.name, ls.usn, lsec.code, sub.id, sub.status, sub.submitted_at, sub_user.display_name, sub_user.username, ev.id, ev.status, ev.faculty_remarks, ev.submitted_at, ev.verified_at, ev.hod_comments
      ORDER BY 
        CASE WHEN sub.status = 'SUBMITTED' THEN 0 ELSE 1 END,
        t.team_code ASC`,
