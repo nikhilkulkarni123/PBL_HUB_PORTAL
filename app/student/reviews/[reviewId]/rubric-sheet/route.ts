@@ -79,7 +79,11 @@ function cell(
 async function contextFor(reviewId: number, studentId: number) {
   return (
     await query<any>(
+<<<<<<< HEAD
       `SELECT ev.id evaluation_id,ev.status,ev.verified_at,ev.hod_user_id,rv.id review_id,rv.name review_name,rv.subject_code,rv.maximum_marks,pc.semester,t.id team_id,t.team_code,t.team_name,p.title project_title,pr.name program_name,COALESCE(pr.department,'CSE') department,se.code section,f.name guide_name,f.designation guide_designation,f.department guide_department,hu.display_name hod_name FROM review_evaluations_v3 ev JOIN pbl_reviews_v2 rv ON rv.id=ev.review_id JOIN teams_v2 t ON t.id=ev.team_id JOIN pbl_cycles_v2 pc ON pc.id=t.pbl_cycle_id JOIN programs_v2 pr ON pr.id=pc.program_id JOIN team_members_v2 tm ON tm.team_id=t.id AND tm.status='ACTIVE' JOIN student_enrollments_v2 own_e ON own_e.id=tm.enrollment_id AND own_e.student_id=$2 JOIN sections_v2 se ON se.id=own_e.section_id LEFT JOIN project_allocations_v2 pa ON pa.team_id=t.id AND pa.status='ACTIVE' LEFT JOIN projects_v2 p ON p.id=pa.project_id LEFT JOIN faculty_v2 f ON f.id=ev.guide_faculty_id LEFT JOIN users_v2 hu ON hu.id=ev.hod_user_id WHERE ev.review_id=$1 AND ev.status='VERIFIED' LIMIT 1`,
+=======
+      `SELECT ev.id evaluation_id,ev.status,ev.verified_at,ev.hod_user_id,rv.id review_id,rv.name review_name,rv.subject_code,rv.maximum_marks,pc.semester,t.id team_id,t.team_code,t.team_name,p.title project_title,pr.code program_code,pr.name program_name,COALESCE(pr.department,'CSE') department,se.code section,f.name guide_name,f.designation guide_designation,f.department guide_department,hu.display_name hod_name FROM review_evaluations_v3 ev JOIN pbl_reviews_v2 rv ON rv.id=ev.review_id JOIN teams_v2 t ON t.id=ev.team_id JOIN pbl_cycles_v2 pc ON pc.id=t.pbl_cycle_id JOIN programs_v2 pr ON pr.id=pc.program_id JOIN team_members_v2 tm ON tm.team_id=t.id AND tm.status='ACTIVE' JOIN student_enrollments_v2 own_e ON own_e.id=tm.enrollment_id AND own_e.student_id=$2 JOIN sections_v2 se ON se.id=own_e.section_id LEFT JOIN project_allocations_v2 pa ON pa.team_id=t.id AND pa.status='ACTIVE' LEFT JOIN projects_v2 p ON p.id=pa.project_id LEFT JOIN faculty_v2 f ON f.id=ev.guide_faculty_id LEFT JOIN users_v2 hu ON hu.id=ev.hod_user_id WHERE ev.review_id=$1 AND ev.status='VERIFIED' LIMIT 1`,
+>>>>>>> 0f48c1d (Increase font size in rubrics)
       [reviewId, studentId]
     )
   )[0];
@@ -117,13 +121,27 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
+<<<<<<< HEAD
+=======
+  const isGmit =
+    String(ctx.program_code || '').toUpperCase().startsWith('GMIT') ||
+    String(ctx.team_code || '').toUpperCase().includes('GMIT') ||
+    String(ctx.program_name || '').toUpperCase().includes('GMIT');
+  const collegeName = isGmit ? 'G M INSTITUTE OF TECHNOLOGY' : 'GM UNIVERSITY';
+
+>>>>>>> 0f48c1d (Increase font size in rubrics)
   // ==============================================================
   // PAGE 1: RUBRIC ASSESSMENT SHEET (SCALED TO FILL FULL PAGE)
   // ==============================================================
   const page1 = pdf.addPage(A4);
 
+<<<<<<< HEAD
   // University Header
   center(page1, 'GM UNIVERSITY', 814, bold, 14.5);
+=======
+  // Institution Header
+  center(page1, collegeName, 814, bold, 14.5);
+>>>>>>> 0f48c1d (Increase font size in rubrics)
   center(page1, 'Faculty of Engineering and Technology', 797, bold, 10);
   center(page1, `Department / Program: ${ctx.department} / ${ctx.program_name}`, 782, regular, 8.5);
   center(page1, `PROJECT-BASED LEARNING (PBL) ASSESSMENT - ${ctx.review_name}`, 764, bold, 10.5);
@@ -191,7 +209,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   const tableHeaderH = 26;
   let xx = x0;
   headers.forEach((h, i) => {
+<<<<<<< HEAD
     cell(page1, h, xx, y1, widths[i], tableHeaderH, bold, 6.4, false, 'center', 8);
+=======
+    cell(page1, h, xx, y1, widths[i], tableHeaderH, bold, 7.5, false, 'center', 9);
+>>>>>>> 0f48c1d (Increase font size in rubrics)
     xx += widths[i];
   });
   y1 -= tableHeaderH;
@@ -200,12 +222,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   const targetBottom = 95;
   const availableTableH = y1 - targetBottom;
   const numScores = Math.max(1, scores.length);
+<<<<<<< HEAD
   const rubricRowH = Math.min(125, Math.max(65, Math.floor(availableTableH / numScores)));
 
   for (const s of scores) {
     xx = x0;
     const levels = s.levels || [];
     const vals = [
+=======
+  const rubricRowH = Math.min(155, Math.max(65, Math.floor(availableTableH / numScores)));
+
+  const page1Rows = scores.map((s: any) => {
+    const levels = s.levels || [];
+    return [
+>>>>>>> 0f48c1d (Increase font size in rubrics)
       s.co_code || '',
       s.criterion_name,
       Number(s.max_marks).toFixed(2),
@@ -218,6 +248,31 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
       }),
       Number(s.marks_awarded).toFixed(2)
     ];
+<<<<<<< HEAD
+=======
+  });
+
+  // Pick largest readable cell font size (up to 7.5pt) that fits all rows without clipping
+  let bodyFontSize = 7.5;
+  let bodyLineHeight = 9.2;
+  for (const candidate of [7.5, 7.2, 6.9, 6.5, 6.1]) {
+    const lh = Number((candidate * 1.23).toFixed(1));
+    const maxL = Math.max(1, Math.floor((rubricRowH - 6) / lh));
+    const fitsAll = page1Rows.every(vals =>
+      vals.every((v, i) => wrap(clean(v), widths[i] - 6, i === obtainedIdx ? bold : regular, candidate).length <= maxL)
+    );
+    if (fitsAll) {
+      bodyFontSize = candidate;
+      bodyLineHeight = lh;
+      break;
+    }
+    bodyFontSize = candidate;
+    bodyLineHeight = lh;
+  }
+
+  for (const vals of page1Rows) {
+    xx = x0;
+>>>>>>> 0f48c1d (Increase font size in rubrics)
     vals.forEach((v: any, i) => {
       cell(
         page1,
@@ -227,10 +282,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
         widths[i],
         rubricRowH,
         i === obtainedIdx ? bold : regular,
+<<<<<<< HEAD
         6.1,
         false,
         i === 0 || i === 2 || i === obtainedIdx ? 'center' : 'left',
         7.8
+=======
+        bodyFontSize,
+        false,
+        i === 0 || i === 2 || i === obtainedIdx ? 'center' : 'left',
+        bodyLineHeight
+>>>>>>> 0f48c1d (Increase font size in rubrics)
       );
       xx += widths[i];
     });
@@ -253,7 +315,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   // ==============================================================
   const page2 = pdf.addPage(A4);
 
+<<<<<<< HEAD
   center(page2, 'GM UNIVERSITY', 814, bold, 14.5);
+=======
+  center(page2, collegeName, 814, bold, 14.5);
+>>>>>>> 0f48c1d (Increase font size in rubrics)
   center(page2, 'Faculty of Engineering and Technology', 797, bold, 10);
   center(page2, `PBL ${ctx.review_name} - STUDENT MARKS & OFFLINE SIGNATURE SHEET`, 777, bold, 10.5);
   line(page2, 24, 767, 571, 767, 0.8);
@@ -266,6 +332,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   drawText(page2, 'Individual marks are system-derived from the verified team rubric marks x the Contribution Indicator.', 30, y2, regular, 8);
   y2 -= 18;
 
+<<<<<<< HEAD
   // Student Marks Table
   const fixed = [115, 82, 60];
   const coW = Math.max(38, Math.min(55, (543 - fixed.reduce((a, b) => a + b, 0) - 55 - 75) / Math.max(1, coCodes.length)));
@@ -274,6 +341,26 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   xx = 26;
   head2.forEach((h, i) => {
     cell(page2, h, xx, y2, widths2[i], 28, bold, 6.5, false, 'center', 8);
+=======
+  // Student Marks Table (fit cleanly within 547pt printable width: x = 24..571)
+  const x0Page2 = 24;
+  const totalTableW2 = 547;
+  const numCos = coCodes.length;
+  const usnW = numCos <= 4 ? 76 : 64;
+  const contribW = numCos <= 4 ? 56 : 50;
+  const totW = numCos <= 4 ? 52 : 46;
+  const sigW = numCos <= 4 ? 88 : 78;
+  const minNameW = numCos <= 4 ? 115 : 93;
+  const availForCos = totalTableW2 - minNameW - usnW - contribW - totW - sigW;
+  const coW = numCos > 0 ? Math.max(18, Math.min(54, Math.floor(availForCos / numCos))) : 0;
+  const nameW = totalTableW2 - usnW - contribW - coW * numCos - totW - sigW;
+
+  const widths2 = [nameW, usnW, contribW, ...coCodes.map(() => coW), totW, sigW];
+  const head2 = ['Student Name', 'USN', 'Contribution', ...coCodes.map(c => `${c} (${coMax[c].toFixed(0)})`), `Total (${totalMax.toFixed(0)})`, 'Student Signature'];
+  xx = x0Page2;
+  head2.forEach((h, i) => {
+    cell(page2, h, xx, y2, widths2[i], 28, bold, 7.2, false, 'center', 9);
+>>>>>>> 0f48c1d (Increase font size in rubrics)
     xx += widths2[i];
   });
   y2 -= 28;
@@ -282,9 +369,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ reviewId
   for (const st of students) {
     const pct = Number(st.contribution_percent);
     const vals = [st.name, st.usn, `${pct.toFixed(2).replace(/\.00$/, '')}%`, ...coCodes.map(c => (coMarks[c] * pct / 100).toFixed(2)), (teamTotal * pct / 100).toFixed(2), ''];
+<<<<<<< HEAD
     xx = 26;
     vals.forEach((v: any, i) => {
       cell(page2, v, xx, y2, widths2[i], stRowH, i === vals.length - 2 ? bold : regular, 6.8, false, i >= 2 && i < vals.length - 1 ? 'center' : 'left', 8);
+=======
+    xx = x0Page2;
+    vals.forEach((v: any, i) => {
+      cell(page2, v, xx, y2, widths2[i], stRowH, i === vals.length - 2 ? bold : regular, 8.0, false, i >= 2 && i < vals.length - 1 ? 'center' : 'left', 9.8);
+>>>>>>> 0f48c1d (Increase font size in rubrics)
       xx += widths2[i];
     });
     y2 -= stRowH;

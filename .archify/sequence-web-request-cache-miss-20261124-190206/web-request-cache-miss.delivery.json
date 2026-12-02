@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1fe27c1e-2f9c-472e-9966-434626fffb0c",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "E:\\projects\\Falcon_Pbl_Hub_new\\PBL_HUB_PORTAL\\.archify\\sequence-web-request-cache-miss-20261124-190206\\candidate.json",
+  "output": "E:\\projects\\Falcon_Pbl_Hub_new\\PBL_HUB_PORTAL\\.archify\\sequence-web-request-cache-miss-20261124-190206\\web-request-cache-miss.html",
+  "specification": {
+    "sha256": "39e0326d51de4e8f31585c529f61de7b5a51a77091a307083ea09ee0f011af2f",
+    "bytes": 3704
+  },
+  "artifact": {
+    "sha256": "64917ebdd4d445399991d88f10e0b7bb6e0e13984a66afa1748568835a9aaf6a",
+    "bytes": 924686
+  }
+}
