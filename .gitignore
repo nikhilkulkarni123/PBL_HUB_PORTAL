@@ -6,3 +6,5 @@ coverage
 *.log
 .DS_Store
 initial_credentials.csv
+.agents/
+.archify/
